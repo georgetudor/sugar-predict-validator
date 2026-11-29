@@ -1,0 +1,877 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- No network access: the page cannot fetch, post, or open connections. Files never leave the browser. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sugar Predict Import File Validator</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #646d7e; --line: #e2e5ea;
+  --accent: #2f5bd3; --accent-soft: #e8eefc;
+  --err: #c0392b; --err-soft: #fbeceb; --warn: #a86400; --warn-soft: #fdf3e3;
+  --info: #3a6ea5; --info-soft: #eaf1f9; --ok: #1e7d4f; --ok-soft: #e7f5ee;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #14171c; --panel: #1c2027; --text: #e6e9ee; --muted: #9aa3b2; --line: #2d333d;
+    --accent: #7c9cf0; --accent-soft: #24304d;
+    --err: #ef7a6d; --err-soft: #3a2422; --warn: #e6b05c; --warn-soft: #382c1b;
+    --info: #85b2e6; --info-soft: #1f2b3a; --ok: #6fcf9c; --ok-soft: #1b3127;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+main { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; }
+h1 { font-size: 24px; margin: 0 0 4px; letter-spacing: -0.01em; }
+h2 { font-size: 16px; margin: 0 0 12px; }
+.sub { color: var(--muted); margin: 0 0 20px; }
+.privacy { display: flex; gap: 10px; align-items: flex-start; background: var(--ok-soft); color: var(--text);
+  border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 24px; font-size: 14px; }
+.privacy b { color: var(--ok); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+.slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.slot { position: relative; border: 1.5px dashed var(--line); border-radius: 10px; padding: 14px; min-height: 104px;
+  cursor: pointer; transition: border-color .15s, background .15s; display: flex; flex-direction: column; gap: 4px; }
+.slot:hover, .slot.drag { border-color: var(--accent); background: var(--accent-soft); }
+.slot.filled { border-style: solid; }
+.slot .t { font-weight: 600; }
+.slot .hint { color: var(--muted); font-size: 13px; }
+.slot .fname { font-family: var(--mono); font-size: 13px; word-break: break-all; }
+.slot .fsize { color: var(--muted); font-size: 12px; }
+.slot input { display: none; }
+.slot .browse { margin-top: auto; align-self: flex-start; padding: 6px 14px; border: 1px solid var(--accent); color: var(--accent);
+  background: var(--panel); border-radius: 8px; font-size: 13px; font-weight: 600; }
+.slot:hover .browse { background: var(--accent); color: #fff; }
+.locked .slot .browse { display: none; }
+.optnote { margin: -4px 0 14px; color: var(--muted); font-size: 14px; }
+.slot .clear { position: absolute; top: 8px; right: 8px; border: 0; background: none; color: var(--muted);
+  font-size: 18px; line-height: 1; cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.slot .clear:hover { background: var(--line); color: var(--text); }
+.bulk { margin-top: 12px; font-size: 13px; color: var(--muted); }
+.bulk label { color: var(--accent); cursor: pointer; text-decoration: underline; }
+.bulk input { display: none; }
+.opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px 20px; }
+.opt label.l { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.opt .d { color: var(--muted); font-size: 12px; margin-top: 3px; }
+select, input[type=text], input[type=number] { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--text); font: inherit; }
+.check { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; }
+.check input { margin-top: 4px; }
+.actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+button.primary { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 20px;
+  font: inherit; font-weight: 600; cursor: pointer; }
+button.primary:disabled { opacity: .5; cursor: default; }
+button.ghost { background: none; border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
+button.ghost:hover { background: var(--accent-soft); }
+.progress { flex: 1; min-width: 200px; display: none; }
+.progress .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+.progress .fill { height: 100%; width: 0; background: var(--accent); transition: width .1s; }
+.progress .ptxt { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.msg { font-size: 13px; color: var(--warn); }
+.summary { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; padding: 16px 20px; border-radius: 12px;
+  margin-bottom: 16px; border: 1px solid var(--line); }
+.summary.bad { background: var(--err-soft); }
+.summary.good { background: var(--ok-soft); }
+.summary .big { font-size: 18px; font-weight: 700; flex: 1; }
+.summary.bad .big { color: var(--err); }
+.summary.good .big { color: var(--ok); }
+.pill { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.pill.ERROR { background: var(--err-soft); color: var(--err); }
+.pill.WARN { background: var(--warn-soft); color: var(--warn); }
+.pill.INFO { background: var(--info-soft); color: var(--info); }
+.pill.OK { background: var(--ok-soft); color: var(--ok); }
+.file { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 14px; overflow: hidden; }
+.file > summary { list-style: none; cursor: pointer; padding: 14px 18px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.file > summary::-webkit-details-marker { display: none; }
+.file > summary .chev { transition: transform .15s; color: var(--muted); }
+.file[open] > summary .chev { transform: rotate(90deg); }
+.file .ft { font-weight: 700; }
+.file .fp { font-family: var(--mono); font-size: 12px; color: var(--muted); flex: 1; word-break: break-all; }
+.file .counts { display: flex; gap: 6px; }
+.issues { border-top: 1px solid var(--line); }
+.issue { padding: 12px 18px 12px 18px; border-top: 1px solid var(--line); display: grid; grid-template-columns: 64px 1fr; gap: 10px; }
+.issue:first-child { border-top: 0; }
+.issue .im { font-size: 14px; }
+.issue .ic { color: var(--muted); font-size: 13px; }
+.issue ul { margin: 6px 0 0; padding: 0; list-style: none; }
+.issue li { font-family: var(--mono); font-size: 12.5px; color: var(--muted); padding: 1px 0; word-break: break-all; }
+.noissue { padding: 14px 18px; color: var(--ok); border-top: 1px solid var(--line); }
+.filters { display: flex; gap: 14px; font-size: 13px; color: var(--muted); align-items: center; }
+#results { display: none; }
+.locked .slot { cursor: default; }
+.locked .slot:hover { border-color: var(--line); background: none; }
+.locked .slot.filled:hover { border-color: var(--line); }
+.locked .slot:not(.filled) { opacity: .55; }
+.locked .clear, .locked .bulk { display: none; }
+.locked .opts { opacity: .6; }
+.donemsg { font-size: 14px; color: var(--muted); }
+.prodnote { background: var(--warn-soft); border: 1px solid var(--line); border-left: 4px solid var(--warn);
+  border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; font-size: 14px; }
+.prodnote b { color: var(--warn); }
+.prodnote ul { margin: 6px 0 0; padding-left: 20px; }
+.prodnote code { font-family: var(--mono); font-size: 13px; }
+.foot { color: var(--muted); font-size: 12px; margin-top: 28px; }
+a { color: var(--accent); }
+.foot a { word-break: break-all; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sugar Predict Import File Validator</h1>
+  <p class="sub">Checks Customers, Products, Product Groups and Sales import files against the
+    Sugar Predict data import guide before you upload them.
+    Please refer to the <a href="https://support.sugarai.com/documentation/sales-i/admin_guide/sales-i-data-import-guide/" target="_blank" rel="noopener noreferrer">Data Import Guide</a> for full details.</p>
+
+  <div class="privacy">
+    <span aria-hidden="true">🔒</span>
+    <div><b>Your files stay on your computer.</b> They are read and checked inside this browser tab.
+      Nothing is uploaded or sent anywhere — this page is blocked from making any network connection.</div>
+  </div>
+
+  <section class="panel">
+    <h2>1. Select your four files</h2>
+    <div class="slots" id="slots"></div>
+    <div class="bulk">Or drop all four files anywhere on this page, or
+      <label for="bulk">choose them together</label> — they are matched by file name.
+      <input type="file" id="bulk" multiple accept=".txt,.csv,.tsv,text/plain,text/csv">
+      <span id="bulkmsg" class="msg"></span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Options</h2>
+    <p class="optnote">If you are not sure, leave the default options.</p>
+    <div class="opts">
+      <div class="opt">
+        <label class="l" for="o-delim">Column delimiter</label>
+        <select id="o-delim">
+          <option value="auto" selected>Auto-detect from the header line</option>
+          <option value="|">Pipe | (final files)</option>
+          <option value=",">Comma , (CSV, during clean-up)</option>
+          <option value="tab">Tab (during clean-up)</option>
+        </select>
+        <div class="d">Final files must be pipe-delimited .txt. CSV or tab files are fine while you clean up the data.</div>
+      </div>
+      <div class="opt">
+        <label class="l" for="o-client">Client ID</label>
+        <input type="text" id="o-client" placeholder="e.g. 12345 (leave empty for now)">
+        <div class="d">When set, file names are checked, e.g. 12345_Customers.txt. Leave empty until the data is clean.</div>
+      </div>
+      <div class="opt">
+        <label class="l" for="o-max">Examples per issue</label>
+        <input type="number" id="o-max" min="1" max="100" value="5">
+      </div>
+      <div class="opt">
+        <label class="check"><input type="checkbox" id="o-ws" checked>
+          <span>Ignore leading/trailing spaces and whitespace-only values<br>
+          <span class="d">Values are always trimmed before the other checks.</span></span></label>
+        <label class="check" style="margin-top:8px"><input type="checkbox" id="o-lz" checked>
+          <span>Accept dates without leading zeros<br>
+          <span class="d">e.g. 9/3/2024 as well as 09/03/2024</span></span></label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="actions">
+      <button class="primary" id="run">Validate files</button>
+      <button class="primary" id="restart" type="button" style="display:none">Start over</button>
+      <span class="donemsg" id="donemsg"></span>
+      <span class="msg" id="runmsg"></span>
+      <div class="progress" id="progress"><div class="bar"><div class="fill" id="pfill"></div></div><div class="ptxt" id="ptxt"></div></div>
+    </div>
+  </section>
+
+  <section id="results">
+    <div class="summary" id="summary"></div>
+    <div class="prodnote" id="prodnote" style="display:none">
+      <b>Please note:</b> below are the validation results of your data, but for production sync you also need to:
+      <ul>
+        <li id="prodnaming">follow the naming convention for the files: each file name must start with your client ID, e.g.
+          <span id="prodnames"></span>. The client ID is required in every file name &mdash; if you do not have
+          your client ID yet, it will be provided to you as soon as possible.</li>
+        <li id="prodformat">use pipe delimited TXT files (not CSVs)</li>
+      </ul>
+    </div>
+    <div class="filters" style="margin:0 0 12px">
+      Show:
+      <label><input type="checkbox" class="sevf" value="ERROR" checked> Errors</label>
+      <label><input type="checkbox" class="sevf" value="WARN" checked> Warnings</label>
+      <label><input type="checkbox" class="sevf" value="INFO" checked> Info</label>
+    </div>
+    <div id="files"></div>
+  </section>
+
+  <p class="foot">Rules follow the Sugar Predict data import guide
+    (support.sugarai.com › Sugar Predict › Admin guide › Data import guide):
+    <a href="https://support.sugarai.com/documentation/sales-i/admin_guide/sales-i-data-import-guide/" target="_blank" rel="noopener noreferrer">https://support.sugarai.com/documentation/sales-i/admin_guide/sales-i-data-import-guide/</a>. Large files are read in chunks, so even
+    very large Sales files can be checked; keep this tab open until it finishes.</p>
+</main>
+
+<script>
+// ENGINE START ------------------------------------------------------------
+// Port of salesi_validate.php. Keep rules in sync with the PHP version.
+'use strict';
+
+function col(name, type, max, req) { return { name: name, type: type, max: max, req: !!req }; }
+
+var SPECS = {
+  customers: { label: 'Customers', suffix: '_Customers', pairs: true, fixedPairs: [[15, 16], [17, 18]], cols: [
+    col('Account Number', 'char', 61, true), col('Company Name', 'char', 100, true),
+    col('Address Line 1', 'char', 80), col('Address Line 2', 'char', 80), col('Address Line 3', 'char', 80), col('Address Line 4', 'char', 80),
+    col('City/Town', 'char', 40), col('County/State/Region', 'char', 40), col('Zip/Postal Code', 'char', 12), col('Country', 'char', 40),
+    col('Company Phone', 'char', 40), col('Mobile Phone', 'char', 40), col('Fax', 'char', 40), col('Email', 'char', 255),
+    col('Parent Account Number', 'char', 61, true), // no parent = the account's own number
+    col('Sales Rep Analysis Field Code', 'char', 100), col('Sales Rep Analysis Field Name', 'char', 255),
+    col('Industry Analysis Field Code', 'char', 100), col('Industry Analysis Field Name', 'char', 255)
+  ]},
+  product_groups: { label: 'Product Groups', suffix: '_Product_Groups', pairs: false, fixedPairs: [], cols: [
+    col('Group Level 1 Code', 'char', 32, true), col('Group Level 2 Code', 'char', 32), col('Group Level 3 Code', 'char', 32),
+    col('Group Level 4 Code', 'char', 32), col('Group Level 5 Code', 'char', 32), col('Product Group Name', 'char', 100, true)
+  ]},
+  products: { label: 'Products', suffix: '_Products', pairs: true, fixedPairs: [], cols: [
+    col('Product Code', 'char', 60, true), col('Product Name', 'char', 100, true), col('Group Level 1 Code', 'char', 32, true),
+    col('Group Level 2 Code', 'char', 32), col('Group Level 3 Code', 'char', 32), col('Group Level 4 Code', 'char', 32), col('Group Level 5 Code', 'char', 32)
+  ]},
+  sales: { label: 'Sales', suffix: '_Sales', pairs: true, fixedPairs: [], cols: [
+    col('Account Number', 'char', 61, true), col('Product Code', 'char', 60, true), col('Quantity', 'num', 18, true),
+    col('Total Line Cost', 'num', 18, true), col('Total Line Value', 'num', 18, true), col('Invoice Date', 'date', 20, true),
+    col('Invoice Number', 'char', 50, true), col('Account Period', 'num', 2), col('Accounting Year', 'num', 4)
+  ]}
+};
+var FILE_ORDER = ['customers', 'product_groups', 'products', 'sales'];
+var SEV_ORDER = { ERROR: 0, WARN: 1, INFO: 2 };
+
+function Report(max) { this.max = max; this.files = {}; this.order = []; }
+Report.prototype.start = function (key, label, path) {
+  this.files[key] = { label: label, path: path, rows: null, issues: new Map(), delimiter: null };
+  this.order.push(key);
+};
+Report.prototype.add = function (file, sev, id, msg, example, distinct) {
+  var iss = this.files[file].issues, i = iss.get(id);
+  if (!i) { i = { sev: sev, msg: msg, count: 0, examples: [], distinct: new Set() }; iss.set(id, i); }
+  i.count++;
+  var showEx = true;
+  if (distinct !== undefined && distinct !== null) {
+    if (i.distinct.has(distinct)) { showEx = false; } else { i.distinct.add(distinct); }
+  }
+  if (showEx && example !== undefined && example !== null && i.examples.length < this.max) { i.examples.push(example); }
+};
+Report.prototype.sorted = function (key) {
+  var list = Array.from(this.files[key].issues.values());
+  return list.map(function (v, k) { return [v, k]; })
+    .sort(function (a, b) { return (SEV_ORDER[a[0].sev] - SEV_ORDER[b[0].sev]) || (a[1] - b[1]); })
+    .map(function (p) { return p[0]; });
+};
+Report.prototype.countText = function (i) {
+  if (i.distinct.size > 0) { return ' (' + i.count + ' rows, ' + i.distinct.size + ' distinct values)'; }
+  if (i.count > 1) { return ' (' + i.count + ' rows)'; }
+  return '';
+};
+Report.prototype.totals = function () {
+  var tot = { ERROR: 0, WARN: 0, INFO: 0 }, self = this;
+  this.order.forEach(function (k) { self.files[k].issues.forEach(function (i) { tot[i.sev]++; }); });
+  return tot;
+};
+// Plain-text report in the same layout as the PHP script
+Report.prototype.toText = function () {
+  var out = '', self = this;
+  this.order.forEach(function (k) {
+    var f = self.files[k];
+    out += '\n=== ' + f.label + ': ' + f.path + (f.rows !== null ? ' (' + f.rows + ' data rows)' : '') + '\n';
+    var list = self.sorted(k);
+    if (!list.length) { out += '  No issues found.\n'; return; }
+    list.forEach(function (i) {
+      var sev = (i.sev + '     ').slice(0, 5);
+      out += '  [' + sev + '] ' + i.msg + self.countText(i) + '\n';
+      i.examples.forEach(function (e) { out += '            ' + e + '\n'; });
+    });
+  });
+  var t = this.totals();
+  out += '\n=== Summary: ' + t.ERROR + ' error type(s), ' + t.WARN + ' warning type(s)\n';
+  return out;
+};
+
+function show(v) {
+  v = String(v).replace(/\t/g, '\\t');
+  if (v.length > 60) { v = v.slice(0, 57) + '...'; }
+  return "'" + v + "'";
+}
+function trimST(s) { return s.replace(/^[ \t]+|[ \t]+$/g, ''); }        // PHP trim($v, " \t")
+function isBlank(s) { return /^[ \t\n\r\0\x0B]*$/.test(s); }             // PHP trim($raw) === ''
+function normHeader(s) { return s.replace(/_/g, ' ').replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '').toLowerCase().replace(/\s+/g, ' '); }
+function phpTrim(s) { return s.replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, ''); }
+function textLen(s, isUtf8) { return isUtf8 ? Array.from(s).length : s.length; }
+function hasGap(levels) {
+  var empty = false;
+  for (var i = 0; i < levels.length; i++) { if (levels[i] === '') { empty = true; } else if (empty) { return true; } }
+  return false;
+}
+function checkdate(m, d, y) {
+  if (m < 1 || m > 12 || d < 1 || y < 1 || y > 32767) { return false; }
+  var leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  return d <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+}
+function isNumeric(s) { return /^[ \t\n\r\v\f]*[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?[ \t\n\r\v\f]*$/.test(s); }
+
+// str_getcsv($line, ',', '"', '\\')
+function parseCsv(line) {
+  if (line.indexOf('"') === -1) { return line.split(','); }
+  var out = [], i = 0, n = line.length;
+  for (;;) {
+    var field = '';
+    if (line.charAt(i) === '"') {
+      i++;
+      while (i < n) {
+        var ch = line.charAt(i);
+        if (ch === '\\' && line.charAt(i + 1) === '"') { field += '\\"'; i += 2; continue; }
+        if (ch === '"') { if (line.charAt(i + 1) === '"') { field += '"'; i += 2; continue; } i++; break; }
+        field += ch; i++;
+      }
+      while (i < n && line.charAt(i) !== ',') { field += line.charAt(i); i++; }
+    } else {
+      var j = line.indexOf(',', i);
+      if (j < 0) { field = line.slice(i); i = n; } else { field = line.slice(i, j); i = j; }
+    }
+    out.push(field);
+    if (i >= n) { break; }
+    i++;
+    if (i === n) { out.push(''); break; }
+  }
+  return out;
+}
+function splitLine(line, d) { return d === ',' ? parseCsv(line) : line.split(d); }
+
+function delimName(d) { return d === '|' ? "pipe '|'" : d === ',' ? "comma ','" : 'tab'; }
+function detectDelimiter(headerLine) {
+  var c = { '|': headerLine.split('|').length - 1, '\t': headerLine.split('\t').length - 1, ',': headerLine.split(',').length - 1 };
+  var best = '|';
+  ['\t', ','].forEach(function (d) { if (c[d] > c[best]) { best = d; } });
+  return best;
+}
+
+var dUtf8 = new TextDecoder('utf-8', { fatal: true });
+var dAnsi = new TextDecoder('windows-1252');
+// returns [string, kind]  kind: 'ascii' | 'utf8' | 'ansi'
+function decodeLine(b) {
+  for (var i = 0; i < b.length; i++) {
+    if (b[i] >= 0x80) {
+      try { return [dUtf8.decode(b), 'utf8']; } catch (e) { return [dAnsi.decode(b), 'ansi']; }
+    }
+  }
+  return [dAnsi.decode(b), 'ascii'];
+}
+
+// Streams the file and calls onLine(bytes) per line (like PHP fgets, without the "\n").
+// onLine may return false to stop.
+async function readLines(file, onLine, onProgress) {
+  var reader = file.stream().getReader(), buf = null, read = 0, lastYield = Date.now(), stop = false;
+  for (;;) {
+    var res = await reader.read();
+    if (res.done) { break; }
+    var chunk = res.value;
+    read += chunk.length;
+    var data;
+    if (buf && buf.length) { data = new Uint8Array(buf.length + chunk.length); data.set(buf, 0); data.set(chunk, buf.length); } else { data = chunk; }
+    var start = 0, idx;
+    while ((idx = data.indexOf(10, start)) !== -1) {
+      if (onLine(data.subarray(start, idx)) === false) { stop = true; break; }
+      start = idx + 1;
+    }
+    if (stop) { try { await reader.cancel(); } catch (e) {} return; }
+    buf = data.slice(start);
+    if (onProgress) { onProgress(read, file.size); }
+    if (Date.now() - lastYield > 40) { await new Promise(function (r) { setTimeout(r, 0); }); lastYield = Date.now(); }
+  }
+  if (buf && buf.length) { onLine(buf); }
+  if (onProgress) { onProgress(file.size, file.size); }
+}
+
+function checkHeader(key, spec, header, r) {
+  var cols = spec.cols, n = cols.length;
+  for (var i = 0; i < n; i++) {
+    var exp = cols[i].name, c = i + 1;
+    if (i >= header.length) { r.add(key, 'ERROR', 'hdr' + i, 'Missing column ' + c + ' ' + show(exp)); continue; }
+    var got = header[i];
+    if (got === exp) { continue; }
+    if (phpTrim(got) === exp) {
+      r.add(key, 'WARN', 'hdr' + i, 'Column ' + c + ' header ' + show(got) + ' has surrounding spaces');
+    } else if (normHeader(got) === normHeader(exp)) {
+      r.add(key, 'WARN', 'hdr' + i, 'Column ' + c + ' header ' + show(got) + ' should be ' + show(exp));
+    } else {
+      var msg = 'Column ' + c + ' should be ' + show(exp) + ' but is ' + show(got);
+      for (var p = 0; p < header.length; p++) {
+        if (normHeader(header[p]) === normHeader(exp)) { msg += ' (found at column ' + (p + 1) + ' - wrong position)'; break; }
+      }
+      r.add(key, 'WARN', 'hdr' + i, msg);
+    }
+  }
+  var extra = header.length - n;
+  if (extra <= 0) { return; }
+  if (!spec.pairs) {
+    r.add(key, 'WARN', 'hdrextra', extra + ' extra column(s) after the template columns will not be imported: '
+      + header.slice(n).map(show).join(', '));
+    return;
+  }
+  if (extra % 2) { r.add(key, 'ERROR', 'hdrodd', 'Extra columns must be Analysis Field Code/Name pairs, found an odd number (' + extra + ')'); }
+  for (var j = n; j < header.length; j += 2) {
+    var code = header[j], name = j + 1 < header.length ? header[j + 1] : null;
+    if (!/code\s*$/i.test(code) || name === null || !/name\s*$/i.test(name)) {
+      r.add(key, 'WARN', 'hdrpair' + j, 'Columns ' + (j + 1) + '-' + (j + 2) + ' do not look like an Analysis Field Code/Name pair: '
+        + show(code) + (name !== null ? ' / ' + show(name) : ''));
+    }
+  }
+}
+
+function checkName(key, spec, base, delimiter, o, r) {
+  if (o.clientId !== '') {
+    var want = o.clientId + spec.suffix + '.txt';
+    if (base !== want) { r.add(key, 'WARN', 'name', 'File name should be ' + show(want)); }
+  } else if (delimiter === '|' && base.split('.').pop().toLowerCase() !== 'txt') {
+    r.add(key, 'WARN', 'ext', 'File must be a .txt file');
+  }
+}
+
+async function validateFile(key, file, spec, o, r, hook, onProgress) {
+  r.start(key, spec.label, file ? file.name : '(no file selected)');
+  if (!file) { r.add(key, 'ERROR', 'nofile', 'No file selected'); return false; }
+  var auto = o.delimiter === 'auto';
+  var delimiter = auto ? null : o.delimiter;
+  if (!auto) { r.files[key].delimiter = delimiter; checkName(key, spec, file.name, delimiter, o, r); }
+
+  var cols = spec.cols, nFixed = cols.length, lineNo = 0, header = null, rows = 0, nonUtf8 = 0, utf8NonAscii = 0, dates = {}, failed = false;
+
+  await readLines(file, function (bytes) {
+    lineNo++;
+    if (lineNo === 1 && bytes.length >= 3 && bytes[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF) {
+      bytes = bytes.subarray(3);
+      r.add(key, 'WARN', 'bom', 'File starts with a UTF-8 BOM');
+    }
+    var dec = decodeLine(bytes), raw = dec[0].replace(/[\r\n]+$/, '');
+    if (isBlank(raw)) { r.add(key, 'WARN', 'blank', 'Blank line', 'line ' + lineNo); return; }
+    if (raw.indexOf('\r') !== -1) { r.add(key, 'ERROR', 'cr', 'Carriage return inside a line (embedded line break)', 'line ' + lineNo); }
+    var isUtf8 = dec[1] !== 'ansi';
+    if (!isUtf8) { nonUtf8++; r.add(key, 'ERROR', 'ansi', 'Special characters in a non-UTF-8 (ANSI) line - ANSI files must contain plain ASCII only; save the file as UTF-8', 'line ' + lineNo); }
+    else if (dec[1] === 'utf8') { utf8NonAscii++; }
+
+    if (header === null && auto) {
+      delimiter = detectDelimiter(raw);
+      r.files[key].delimiter = delimiter;
+      checkName(key, spec, file.name, delimiter, o, r);
+      if (delimiter !== '|') {
+        r.add(key, 'INFO', 'delimrem', 'File is ' + delimName(delimiter) + '-delimited - fine during clean-up, but the final file must be pipe-delimited .txt');
+      }
+    }
+    var f = splitLine(raw, delimiter);
+
+    if (header === null) {
+      header = f;
+      if (header.length === 1 && nFixed > 1) {
+        r.add(key, 'ERROR', 'delim', 'Header has a single column - wrong delimiter? (expecting ' + show(delimiter) + ')');
+        failed = true;
+        return false;
+      }
+      checkHeader(key, spec, header, r);
+      return;
+    }
+
+    if (f.length !== header.length) {
+      r.add(key, 'ERROR', 'colcount', 'Row column count differs from header (' + header.length
+        + ') - embedded delimiter or line break in a value?', 'line ' + lineNo + ': ' + f.length + ' columns');
+      return;
+    }
+    rows++;
+
+    if (delimiter !== ',' && raw.indexOf('"') !== -1) { r.add(key, 'WARN', 'quote', 'Quote characters in data (will be imported literally)', 'line ' + lineNo); }
+
+    var vals = [], nCols = f.length, m;
+    for (var i = 0; i < nCols; i++) {
+      var v = f[i], t = trimST(v);
+      vals[i] = t;
+      var hName = i < nFixed ? cols[i].name : header[i];
+
+      if (delimiter !== '|' && v.indexOf('|') !== -1) {
+        r.add(key, 'ERROR', 'pipe' + i, "Value contains '|' (breaks the final pipe-delimited file) in " + show(hName), 'line ' + lineNo + ': ' + show(v));
+      }
+      if (v !== t && !o.ignoreWhitespace) {
+        if (t === '') { r.add(key, 'WARN', 'ws' + i, 'Whitespace-only value (should be empty) in ' + show(hName), 'line ' + lineNo + ': ' + show(v)); }
+        else { r.add(key, 'WARN', 'pad' + i, 'Leading/trailing spaces in ' + show(hName), 'line ' + lineNo + ': ' + show(v)); }
+      }
+
+      var c;
+      if (i < nFixed) { c = cols[i]; } else { c = col(hName, 'char', ((i - nFixed) % 2) === 0 ? 100 : 255); }
+
+      if (t === '') {
+        if (c.req) {
+          var hint = c.name === 'Parent Account Number' ? ' (an account with no parent must list its own Account Number)' : '';
+          r.add(key, 'ERROR', 'req' + i, 'Mandatory ' + show(c.name) + ' is empty' + hint, 'line ' + lineNo);
+        }
+        continue;
+      }
+
+      if (c.type === 'char') {
+        var len = textLen(t, isUtf8);
+        if (len > c.max) { r.add(key, 'ERROR', 'len' + i, show(c.name) + ' longer than ' + c.max + ' characters', 'line ' + lineNo + ': ' + len + ' chars ' + show(t)); }
+      } else if (c.type === 'num') {
+        m = /^(-?)(\d*)(?:\.(\d*))?$/.exec(t);
+        if (!m || (m[2] === '' && (m[3] === undefined || m[3] === ''))) {
+          r.add(key, 'ERROR', 'num' + i, show(c.name) + " is not a valid number (digits and '.' only - no currency symbols or thousands separators)", 'line ' + lineNo + ': ' + show(t));
+        } else {
+          if (m[2].replace(/^0+/, '').length > c.max) { r.add(key, 'ERROR', 'numlen' + i, show(c.name) + ' has more than ' + c.max + ' digits before the decimal', 'line ' + lineNo + ': ' + show(t)); }
+          if (m[3] !== undefined && m[3].length > 2) { r.add(key, 'ERROR', 'numdec' + i, show(c.name) + ' has more than 2 decimal places', 'line ' + lineNo + ': ' + show(t)); }
+          if (m[1] === '-') { r.add(key, 'WARN', 'neg' + i, show(c.name) + " has negative values (guide allows digits and '.' only - confirm credits/returns are accepted)", 'line ' + lineNo + ': ' + show(t)); }
+        }
+      } else if (c.type === 'date') {
+        m = /^(\d{1,2})([\/-])(\d{1,2})\2(\d{4})$/.exec(t);
+        if (!m) { r.add(key, 'ERROR', 'date' + i, show(c.name) + ' not in DD/MM/YYYY, DD-MM-YYYY, MM/DD/YYYY or MM-DD-YYYY format', 'line ' + lineNo + ': ' + show(t)); continue; }
+        var a = parseInt(m[1], 10), b = parseInt(m[3], 10), y = parseInt(m[4], 10);
+        if (!o.ignoreMissingLeadingZeroInDates && (m[1].length < 2 || m[3].length < 2)) {
+          r.add(key, 'ERROR', 'datepad' + i, show(c.name) + ' missing leading zeros (e.g. 09/03/2024, not 9/3/2024)', 'line ' + lineNo + ': ' + show(t));
+        }
+        if (!checkdate(a, b, y) && !checkdate(b, a, y)) { r.add(key, 'ERROR', 'dateinv' + i, show(c.name) + ' is not a valid date', 'line ' + lineNo + ': ' + show(t)); continue; }
+        var d = dates[i];
+        if (!d) { d = dates[i] = { dd: 0, mm: 0, ddEx: null, mmEx: null, minMD: Infinity, maxMD: 0, minDM: Infinity, maxDM: 0 }; }
+        if (a > 12) { d.dd++; if (d.ddEx === null) { d.ddEx = 'line ' + lineNo + ': ' + show(t); } }
+        if (b > 12) { d.mm++; if (d.mmEx === null) { d.mmEx = 'line ' + lineNo + ': ' + show(t); } }
+        var md = y * 10000 + a * 100 + b, dm = y * 10000 + b * 100 + a;
+        if (md < d.minMD) { d.minMD = md; } if (md > d.maxMD) { d.maxMD = md; }
+        if (dm < d.minDM) { d.minDM = dm; } if (dm > d.maxDM) { d.maxDM = dm; }
+      }
+    }
+
+    // analysis field pairs: both or neither
+    var pairs = spec.fixedPairs.slice();
+    if (spec.pairs) { for (var j = nFixed; j + 1 < nCols; j += 2) { pairs.push([j, j + 1]); } }
+    pairs.forEach(function (p) {
+      if ((vals[p[0]] === '') !== (vals[p[1]] === '')) {
+        r.add(key, 'ERROR', 'pair' + p[0], 'Analysis pair ' + show(header[p[0]]) + ' / ' + show(header[p[1]])
+          + ' has only one of Code/Name filled', 'line ' + lineNo + ': ' + show(vals[p[0]]) + ' / ' + show(vals[p[1]]));
+      }
+    });
+
+    hook(vals, lineNo);
+  }, onProgress);
+
+  if (failed) { return false; }
+  if (header === null) { r.add(key, 'ERROR', 'empty', 'File is empty'); return false; }
+  if (rows === 0) { r.add(key, 'ERROR', 'norows', 'File has a header but no data rows'); }
+  r.files[key].rows = rows;
+
+  if (nonUtf8 > 0 && utf8NonAscii > 0) {
+    r.add(key, 'ERROR', 'enc', 'Mixed encoding: ' + nonUtf8 + ' non-UTF-8 line(s) and ' + utf8NonAscii + ' UTF-8 line(s) with accented characters');
+  }
+
+  Object.keys(dates).forEach(function (i) {
+    var d = dates[i], name = cols[i].name, order, min, max;
+    if (d.dd > 0 && d.mm > 0) { r.add(key, 'ERROR', 'dateorder' + i, show(name) + ' mixes DD/MM and MM/DD order: ' + d.ddEx + ' vs ' + d.mmEx); return; }
+    if (d.dd > 0) { order = 'DD/MM/YYYY'; min = d.minDM; max = d.maxDM; }
+    else { order = d.mm > 0 ? 'MM/DD/YYYY' : 'MM/DD/YYYY (assumed - no day above 12 found)'; min = d.minMD; max = d.maxMD; }
+    var y1 = Math.floor(min / 10000), m1 = Math.floor(min / 100) % 100, y2 = Math.floor(max / 10000), m2 = Math.floor(max / 100) % 100;
+    var months = (y2 - y1) * 12 + (m2 - m1) + 1;
+    var fmt = function (n) { var p = function (x, w) { x = String(x); while (x.length < w) { x = '0' + x; } return x; };
+      return p(Math.floor(n / 10000), 4) + '-' + p(Math.floor(n / 100) % 100, 2) + '-' + p(n % 100, 2); };
+    r.add(key, 'INFO', 'daterange' + i, show(name) + ' order ' + order + ', range ' + fmt(min) + ' to ' + fmt(max) + ' (' + months + ' month(s))');
+    if (key === 'sales' && months < 25) { r.add(key, 'WARN', 'months', 'Sales covers ' + months + ' month(s) - the initial import must include 25 months'); }
+  });
+  return true;
+}
+
+// Which production requirements the selected files do not meet yet:
+//  format - not pipe-delimited, or not a .txt file
+//  naming - not named <client id>_Customers / _Products / _Product_Groups / _Sales (extension checked under format)
+function productionGaps(r, o) {
+  var gaps = { format: false, naming: false };
+  FILE_ORDER.forEach(function (k) {
+    var f = r.files[k];
+    if (!f || !f.delimiter) { return; }
+    var name = f.path, stem = name.replace(/\.[^.]*$/, ''), suffix = SPECS[k].suffix;
+    if (f.delimiter !== '|' || !/\.txt$/i.test(name)) { gaps.format = true; }
+    var nameOk = o.clientId !== '' ? stem === o.clientId + suffix : new RegExp('^[^_\\s]+' + suffix + '$').test(stem);
+    if (!nameOk) { gaps.naming = true; }
+  });
+  return gaps;
+}
+
+// files: { customers, product_groups, products, sales } (File/Blob objects or null)
+// o: { delimiter: 'auto'|'|'|','|'\t', clientId, maxExamples, ignoreWhitespace, ignoreMissingLeadingZeroInDates }
+// progress(key, label, bytesRead, size)
+async function runValidation(files, o, progress) {
+  var r = new Report(o.maxExamples);
+  var ctx = { accounts: new Map(), parents: [], groups: new Map(), products: new Map(), customersOk: false, groupsOk: false, productsOk: false };
+  var pr = function (key) { return function (a, b) { if (progress) { progress(key, SPECS[key].label, a, b); } }; };
+
+  ctx.customersOk = await validateFile('customers', files.customers, SPECS.customers, o, r, function (v, ln) {
+    var acc = v[0];
+    if (acc !== '') {
+      if (ctx.accounts.has(acc)) { r.add('customers', 'ERROR', 'dupacc', 'Duplicate Account Number', 'line ' + ln + ': ' + show(acc) + ' (first at line ' + ctx.accounts.get(acc) + ')'); }
+      else { ctx.accounts.set(acc, ln); }
+    }
+    if (v.length > 14 && v[14] !== '') { ctx.parents.push([v[14], ln, acc]); }
+  }, pr('customers'));
+  if (ctx.customersOk) {
+    var parentOf = new Map();
+    ctx.parents.forEach(function (pa) { if (pa[2] !== '' && !parentOf.has(pa[2])) { parentOf.set(pa[2], pa[0]); } });
+    ctx.parents.forEach(function (pa) {
+      if (!ctx.accounts.has(pa[0])) { r.add('customers', 'ERROR', 'parent', 'Parent Account Number not found as an Account Number', 'line ' + pa[1] + ': ' + show(pa[0]), pa[0]); return; }
+      if (pa[0] !== pa[2] && parentOf.has(pa[0]) && parentOf.get(pa[0]) !== pa[0]) {
+        r.add('customers', 'ERROR', 'multilevel', 'More than one parent level: the parent account has a different parent of its own (only one parent/child level allowed)',
+          'line ' + pa[1] + ': ' + show(pa[2]) + ' -> ' + show(pa[0]) + ' -> ' + show(parentOf.get(pa[0])));
+      }
+    });
+  }
+
+  ctx.groupsOk = await validateFile('product_groups', files.product_groups, SPECS.product_groups, o, r, function (v, ln) {
+    var levels = v.slice(0, 5);
+    if (hasGap(levels)) { r.add('product_groups', 'ERROR', 'gap', 'Group levels have a gap (a level is filled after an empty level)', 'line ' + ln); }
+    var k = levels.join('\x1F');
+    if (ctx.groups.has(k)) {
+      r.add('product_groups', 'ERROR', 'dupgrp', 'Duplicate group path', 'line ' + ln + ': ' + show(levels.filter(function (x) { return x !== ''; }).join(' > ')) + ' (first at line ' + ctx.groups.get(k) + ')');
+    } else { ctx.groups.set(k, ln); }
+  }, pr('product_groups'));
+
+  ctx.productsOk = await validateFile('products', files.products, SPECS.products, o, r, function (v, ln) {
+    var code = v[0];
+    if (code !== '') {
+      if (ctx.products.has(code)) { r.add('products', 'ERROR', 'dupprod', 'Duplicate Product Code', 'line ' + ln + ': ' + show(code) + ' (first at line ' + ctx.products.get(code) + ')'); }
+      else { ctx.products.set(code, ln); }
+    }
+    var levels = v.slice(2, 7);
+    if (hasGap(levels)) { r.add('products', 'ERROR', 'gap', 'Group levels have a gap (a level is filled after an empty level)', 'line ' + ln); }
+    if (ctx.groupsOk && levels[0] !== '') {
+      var k = levels.join('\x1F');
+      if (!ctx.groups.has(k)) {
+        r.add('products', 'ERROR', 'nogrp', 'Product group path not found in Product Groups file', 'line ' + ln + ': ' + show(levels.filter(function (x) { return x !== ''; }).join(' > ')), k);
+      }
+    }
+  }, pr('products'));
+
+  await validateFile('sales', files.sales, SPECS.sales, o, r, function (v, ln) {
+    if (ctx.customersOk && v[0] !== '' && !ctx.accounts.has(v[0])) { r.add('sales', 'ERROR', 'noacc', 'Account Number not found in Customers file', 'line ' + ln + ': ' + show(v[0]), v[0]); }
+    if (ctx.productsOk && v[1] !== '' && !ctx.products.has(v[1])) { r.add('sales', 'ERROR', 'noprod', 'Product Code not found in Products file', 'line ' + ln + ': ' + show(v[1]), v[1]); }
+    if (isNumeric(v[3]) && isNumeric(v[4]) && parseFloat(v[3]) > parseFloat(v[4])) {
+      r.add('sales', 'WARN', 'costval', 'Total Line Cost greater than Total Line Value', 'line ' + ln + ': invoice ' + show(v[6]) + ' cost ' + v[3] + ' / value ' + v[4]);
+    }
+  }, pr('sales'));
+
+  return r;
+}
+// ENGINE END --------------------------------------------------------------
+</script>
+
+<script>
+'use strict';
+(function () {
+  var LABELS = { customers: 'Customers', products: 'Products', product_groups: 'Product Groups', sales: 'Sales' };
+  var SLOT_ORDER = ['customers', 'products', 'product_groups', 'sales'];
+  var chosen = { customers: null, products: null, product_groups: null, sales: null };
+  var lastReport = null;
+  var locked = false;
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function fmtSize(n) { return n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB'; }
+  function guessSlot(name) {
+    var n = name.toLowerCase().replace(/[\s-]+/g, '_');
+    if (/product_?groups?/.test(n)) { return 'product_groups'; }
+    if (/customer/.test(n)) { return 'customers'; }
+    if (/sales/.test(n)) { return 'sales'; }
+    if (/product/.test(n)) { return 'products'; }
+    return null;
+  }
+
+  var slotsEl = document.getElementById('slots');
+  SLOT_ORDER.forEach(function (key) {
+    var el = document.createElement('label');
+    el.className = 'slot';
+    el.dataset.key = key;
+    el.innerHTML = '<span class="t">' + LABELS[key] + '</span><span class="body"></span>'
+      + '<span class="browse">Browse…</span>'
+      + '<input type="file" accept=".txt,.csv,.tsv,text/plain,text/csv">';
+    var input = el.querySelector('input');
+    input.addEventListener('change', function () { if (input.files[0]) { setFile(key, input.files[0]); } input.value = ''; });
+    el.addEventListener('dragover', function (e) { e.preventDefault(); e.stopPropagation(); if (!locked) { el.classList.add('drag'); } });
+    el.addEventListener('dragleave', function () { el.classList.remove('drag'); });
+    el.addEventListener('drop', function (e) {
+      e.preventDefault(); e.stopPropagation(); el.classList.remove('drag');
+      if (locked) { return; }
+      var fs = e.dataTransfer.files;
+      if (fs.length === 1) { setFile(key, fs[0]); } else if (fs.length > 1) { assignMany(fs); }
+    });
+    slotsEl.appendChild(el);
+    renderSlot(key);
+  });
+
+  function renderSlot(key) {
+    var el = slotsEl.querySelector('[data-key="' + key + '"]'), f = chosen[key], body = el.querySelector('.body');
+    el.classList.toggle('filled', !!f);
+    var old = el.querySelector('.clear'); if (old) { old.remove(); }
+    if (f && locked) {
+      body.innerHTML = '<div class="fname">' + esc(f.name) + '</div><div class="fsize">' + fmtSize(f.size) + '</div>';
+    } else if (f) {
+      body.innerHTML = '<div class="fname">' + esc(f.name) + '</div><div class="fsize">' + fmtSize(f.size) + '</div>';
+      var b = document.createElement('button');
+      b.className = 'clear'; b.type = 'button'; b.title = 'Remove'; b.textContent = '×';
+      b.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); chosen[key] = null; renderSlot(key); });
+      el.appendChild(b);
+    } else {
+      body.innerHTML = '<div class="hint">' + (locked ? 'No file selected' : 'Click Browse to choose the file, or drop it here') + '</div>';
+    }
+  }
+  function setFile(key, f) { if (locked) { return; } chosen[key] = f; renderSlot(key); }
+  function assignMany(list) {
+    if (locked) { return; }
+    var skipped = [];
+    Array.prototype.forEach.call(list, function (f) { var k = guessSlot(f.name); if (k) { setFile(k, f); } else { skipped.push(f.name); } });
+    document.getElementById('bulkmsg').textContent = skipped.length
+      ? ' Could not tell which file this is: ' + skipped.join(', ') + ' — drop it on the right box.' : '';
+  }
+  document.getElementById('bulk').addEventListener('change', function () { assignMany(this.files); this.value = ''; });
+  document.addEventListener('dragover', function (e) { e.preventDefault(); });
+  document.addEventListener('drop', function (e) { e.preventDefault(); if (!locked && e.dataTransfer.files.length) { assignMany(e.dataTransfer.files); } });
+
+  var runBtn = document.getElementById('run'), prog = document.getElementById('progress'),
+      pfill = document.getElementById('pfill'), ptxt = document.getElementById('ptxt'),
+      restartBtn = document.getElementById('restart'), donemsg = document.getElementById('donemsg'),
+      runmsg = document.getElementById('runmsg');
+
+  // After validation the files and options are read-only until "Start over".
+  function setLocked(v) {
+    locked = v;
+    document.querySelector('main').classList.toggle('locked', v);
+    slotsEl.querySelectorAll('input[type=file]').forEach(function (i) { i.disabled = v; });
+    document.getElementById('bulk').disabled = v;
+    document.querySelectorAll('.opts select, .opts input').forEach(function (i) { i.disabled = v; });
+    runBtn.style.display = v ? 'none' : '';
+    SLOT_ORDER.forEach(renderSlot);
+  }
+  function startOver() {
+    SLOT_ORDER.forEach(function (k) { chosen[k] = null; });
+    restoreDefaultOptions();
+    document.querySelectorAll('.sevf').forEach(function (c) { c.checked = true; });
+    document.getElementById('bulkmsg').textContent = '';
+    document.getElementById('results').style.display = 'none';
+    document.getElementById('files').innerHTML = '';
+    document.getElementById('summary').innerHTML = '';
+    document.getElementById('prodnote').style.display = 'none';
+    prog.style.display = 'none'; pfill.style.width = '0'; ptxt.textContent = '';
+    donemsg.textContent = ''; runmsg.textContent = '';
+    restartBtn.style.display = 'none';
+    lastReport = null;
+    setLocked(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  restartBtn.addEventListener('click', startOver);
+
+  // Options as they are when the page loads; "Start over" puts them back.
+  var optDefaults = Array.prototype.map.call(document.querySelectorAll('.opts select, .opts input'), function (i) {
+    return { el: i, value: i.value, checked: i.checked };
+  });
+  function restoreDefaultOptions() {
+    optDefaults.forEach(function (d) { d.el.value = d.value; d.el.checked = d.checked; });
+  }
+
+  runBtn.addEventListener('click', async function () {
+    var d = document.getElementById('o-delim').value;
+    var o = {
+      delimiter: d === 'tab' ? '\t' : d,
+      clientId: document.getElementById('o-client').value.trim(),
+      maxExamples: Math.max(1, parseInt(document.getElementById('o-max').value, 10) || 5),
+      ignoreWhitespace: document.getElementById('o-ws').checked,
+      ignoreMissingLeadingZeroInDates: document.getElementById('o-lz').checked
+    };
+    var total = 0, nFiles = 0;
+    FILE_ORDER.forEach(function (k) { if (chosen[k]) { total += chosen[k].size; nFiles++; } });
+    if (!nFiles) { runmsg.textContent = 'Please choose your files first (step 1).'; return; }
+    runmsg.textContent = '';
+    var done = 0, cur = null, curBase = 0;
+    setLocked(true); prog.style.display = 'block'; pfill.style.width = '0';
+    try {
+      var r = await runValidation(chosen, o, function (key, label, read, size) {
+        if (cur !== key) { if (cur !== null) { curBase = done; } cur = key; }
+        done = curBase + read;
+        pfill.style.width = (total ? Math.min(100, done / total * 100) : 100).toFixed(1) + '%';
+        ptxt.textContent = 'Checking ' + label + '… ' + (size ? Math.round(read / size * 100) : 100) + '%';
+      });
+      lastReport = r;
+      prog.style.display = 'none';
+      donemsg.textContent = 'Finished — the results are below. To check new or corrected files, click Start over.';
+      renderReport(r, o);
+    } catch (e) {
+      prog.style.display = 'none';
+      donemsg.textContent = 'Could not read the files: ' + e.message + '. Click Start over and try again.';
+    } finally {
+      restartBtn.style.display = '';
+    }
+  });
+
+  function renderReport(r, o) {
+    var gaps = productionGaps(r, o);
+    document.getElementById('prodnote').style.display = gaps.format || gaps.naming ? '' : 'none';
+    document.getElementById('prodnaming').style.display = gaps.naming ? '' : 'none';
+    document.getElementById('prodformat').style.display = gaps.format ? '' : 'none';
+    var cid = o.clientId !== '' ? o.clientId : '12345';
+    document.getElementById('prodnames').innerHTML = ['_Customers', '_Products', '_Product_Groups', '_Sales']
+      .map(function (s) { return '<code>' + esc(cid + s + '.txt') + '</code>'; }).join(', ').replace(/, ([^,]*)$/, ' and $1');
+    var t = r.totals(), sum = document.getElementById('summary'), filesEl = document.getElementById('files');
+    sum.className = 'summary ' + (t.ERROR ? 'bad' : 'good');
+    sum.innerHTML = '<div class="big">' + (t.ERROR ? 'Errors found — the files are not ready to import' : 'No errors found') + '</div>'
+      + '<span class="pill ERROR">' + t.ERROR + ' error type' + (t.ERROR === 1 ? '' : 's') + '</span>'
+      + '<span class="pill WARN">' + t.WARN + ' warning type' + (t.WARN === 1 ? '' : 's') + '</span>'
+      + '<button class="ghost" id="copy" type="button">Copy report as text</button>'
+      + '<button class="ghost" id="restart2" type="button">Start over</button>';
+    document.getElementById('restart2').addEventListener('click', startOver);
+    document.getElementById('copy').addEventListener('click', function () {
+      var btn = this, txt = r.toText();
+      var ok = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy report as text'; }, 1500); };
+      if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(txt).then(ok, function () { fallbackCopy(txt); ok(); }); }
+      else { fallbackCopy(txt); ok(); }
+    });
+
+    var html = '';
+    r.order.forEach(function (k) {
+      var f = r.files[k], list = r.sorted(k), c = { ERROR: 0, WARN: 0, INFO: 0 };
+      list.forEach(function (i) { c[i.sev]++; });
+      html += '<details class="file"' + (c.ERROR || c.WARN ? ' open' : '') + '><summary>'
+        + '<span class="chev">▶</span><span class="ft">' + esc(f.label) + '</span>'
+        + '<span class="fp">' + esc(f.path) + (f.rows !== null ? ' · ' + f.rows.toLocaleString() + ' data rows' : '') + '</span>'
+        + '<span class="counts">'
+        + (c.ERROR ? '<span class="pill ERROR">' + c.ERROR + ' ERROR</span>' : '')
+        + (c.WARN ? '<span class="pill WARN">' + c.WARN + ' WARN</span>' : '')
+        + (c.INFO ? '<span class="pill INFO">' + c.INFO + ' INFO</span>' : '')
+        + (!c.ERROR && !c.WARN ? '<span class="pill OK">OK</span>' : '')
+        + '</span></summary><div class="issues">';
+      if (!list.length) { html += '<div class="noissue">No issues found.</div>'; }
+      list.forEach(function (i) {
+        html += '<div class="issue" data-sev="' + i.sev + '"><div><span class="pill ' + i.sev + '">' + i.sev + '</span></div><div>'
+          + '<div class="im">' + esc(i.msg) + '</div>'
+          + (r.countText(i) ? '<div class="ic">' + esc(r.countText(i).replace(/^ \(|\)$/g, '')) + '</div>' : '');
+        if (i.examples.length) {
+          html += '<ul>' + i.examples.map(function (e) { return '<li>' + esc(e) + '</li>'; }).join('') + '</ul>';
+        }
+        html += '</div></div>';
+      });
+      html += '</div></details>';
+    });
+    filesEl.innerHTML = html;
+    document.getElementById('results').style.display = 'block';
+    applyFilters();
+    document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function fallbackCopy(txt) {
+    var ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); } catch (e) {} ta.remove();
+  }
+  function applyFilters() {
+    var on = {};
+    document.querySelectorAll('.sevf').forEach(function (c) { on[c.value] = c.checked; });
+    document.querySelectorAll('.issue').forEach(function (el) { el.style.display = on[el.dataset.sev] ? '' : 'none'; });
+  }
+  document.querySelectorAll('.sevf').forEach(function (c) { c.addEventListener('change', applyFilters); });
+})();
+</script>
+</body>
+</html>
